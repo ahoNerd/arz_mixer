@@ -10,8 +10,13 @@
 Ticker tickerTFT;
 Ticker tickerBeep;
 Ticker tickerBuzzer;
+Ticker tickerStepper;
 RTC_DS1307 rtc;
 
+#define stepperEna       5
+#define stepperDir      13
+#define stepperPul      27
+#define fullSteps      800
 #define tftBlkPin       16
 #define swPin           36
 #define rotaryDT        39
@@ -68,6 +73,29 @@ int8_t currentStage = 0;
 int8_t currentSpeed = 0;
 
 const char *file_preset = "/file_preset.txt";
+
+bool stepperOpen = false;
+int stepperDelayMs = 500;
+void runStepper() {
+  if (activeFeederTime[currentStage - 1] == 0 || activeFeederOpening[currentStage - 1] == 0) {
+    stepperOpen = false;
+    return;
+  }
+  int steps = fullSteps / 360 * activeFeederOpening[currentStage - 1];
+  for (int i = 0; i < steps; i++)
+  {
+    digitalWrite(stepperDir, stepperOpen ? HIGH : LOW);
+    digitalWrite(stepperEna, LOW);
+    digitalWrite(stepperPul, HIGH);
+    delayMicroseconds(stepperDelayMs);
+    digitalWrite(stepperPul, LOW);
+    delayMicroseconds(stepperDelayMs);
+  }
+  if (stepperOpen) {
+    stepperOpen = false;
+    tickerStepper.once_ms(activeFeederTime[currentStage - 1] * 1000, runStepper);
+  }
+}
 
 void relayToggle() {
   for (byte i = 0; i < nSpeed; i++) {
@@ -627,6 +655,8 @@ void checkStage() {
     currentSpeed = currentStage == 0 ? 0 : activeSpeed[currentStage - 1];
     if (currentStage > 0) {
       relayToggle();
+      stepperOpen = true;
+      runStepper();
     }
   }
 }
@@ -681,6 +711,9 @@ void setup() {
   pinMode(rotaryCL, INPUT);
   pinMode(swPin, INPUT_PULLUP);
   pinMode(buzzerPin, OUTPUT);
+  pinMode(stepperEna, OUTPUT);
+  pinMode(stepperDir, OUTPUT);
+  pinMode(stepperPul, OUTPUT);
   initTFT();
   digitalWrite(buzzerPin, 1);
 #ifdef devMode
