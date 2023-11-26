@@ -5,104 +5,111 @@
 #include <ESPAsyncWebServer.h>
 #include <AsyncElegantOTA.h>
 #include <Ticker.h> // ver 4.3.0 -> 4.4.0
-#include "ClosedCube_HDC1080.h" // -40 to 70°C, Humidity Accuracy ±2% (typical), Temperature Accuracy ±0.2°C (typical)
+#include "RTClib.h"
 
-ClosedCube_HDC1080 hdc1080;
 Ticker tickerTFT;
 Ticker tickerBeep;
 Ticker tickerBuzzer;
+RTC_DS1307 rtc;
 
-#define MAX_HUM         90
-#define MIN_HUM         10
-#define relayPin        26
 #define tftBlkPin       16
 #define swPin           36
 #define rotaryDT        39
 #define rotaryCL        35
 #define buzzerPin       14
-#define primaryColor    "#4342ff"
 #define dTFT            25
-#define dTemp           1000
+#define nStage           3 // stage
+#define nSpeed           4
 
+// int16_t (-32768 to 32767) aka short
+int16_t relayPin[] = {25, 26, 32, 33};
+long totalTimer = 0;
 long timerMillis = 0;
-byte timerH = 0;//3600000 = 1jam
-byte timerM = 0;//60000 = 1menit
-byte timerS = 0;//1000 = 1detik
-const byte maxHr = 10;
-const byte maxMnt = 59;
-const byte maxScnd = 59;
-int8_t tempLimit = 30;
-byte humLimit = 60;
-int8_t tPrevious = 0; // int8_t (-128 to 127)
-int8_t tC = 0;
-const byte maxTC = 99;
-byte rH = 60;
-const byte maxRH = 99;
-byte decimal;
-const byte maxMenu = 9;
+long toStage2 = 0;
+long toStage3 = 0;
+// const byte maxHr = 10;
+// const byte maxMnt = 59;
+// const byte maxScnd = 59;
+const byte maxMenu = 19;
 byte menu = 0;
 bool editMode = 0;// 0 standby atau 1 edit
-bool counting = 0;
-byte autoTemp = 0;
-byte relayState = 0;
-bool enTimer = 1;
+bool counting = false;
 long lastTimerMillis;
-byte tmpMode = 1;
-byte humMode = 1;
+long curRTC = 0;
+char rtcJam[9];
+char rtcTgl[18];
+const int16_t maxPreset = 15;
+int16_t myPreset = 1;
+const byte defaultSpeed = 2;
+const byte minSpeed = 1;
+const byte maxSpeed = nSpeed;
+int16_t activeSpeed[nStage] = {defaultSpeed};
+const int16_t speedStep[] = {
+  40,
+  62,
+  100,
+  140
+};
+const byte defaultDuration = 2;
+const byte minDuration = 0;
+const byte maxDuration = 60;
+int16_t activeDuration[nStage] = {defaultDuration};
+const bool defaultFeeder = false;
+bool activeFeeder[nStage] = {defaultFeeder};
+const byte defaultFeederTime = 2;
+const byte minFeederTime = 0;
+const byte maxFeederTime = 30;
+int16_t activeFeederTime[nStage] = {defaultFeederTime};
+const byte defaultFeederOpening = 0;
+const byte minFeederOpening = 0;
+const byte maxFeederOpening = 90;
+int16_t activeFeederOpening[nStage] = {defaultFeederTime};
+int8_t currentStage = 0;
+int8_t currentSpeed = 0;
 
-void relayToggle(int st) {
-  if (relayState!=st) {
-    digitalWrite(relayPin, st);
-    relayState = st;
+const char *file_preset = "/file_preset.txt";
+
+void relayToggle() {
+  for (byte i = 0; i < nSpeed; i++) {
+    pinMode(relayPin[i], OUTPUT);
+    digitalWrite(relayPin[i], HIGH);
   }
-}
-
-void reqTemp() {
-  tPrevious = tC;
-  double tempC = hdc1080.readTemperature();
-  rH = round(hdc1080.readHumidity());
-  rH = rH > maxRH ? maxRH : rH; // karena hanya menampilkan 2 digit, hapus kalo mau menampilkan 100
-  tC = tempC;
-  tC = tC > maxTC ? maxTC : tC;
-  decimal = (tempC - tC) * 10; // kalo pake round, 0.98 dibuletin jd 100
-#ifdef devMode
-  Serial.print("tC: ");  Serial.print(tC);  Serial.print("."); Serial.print(decimal); Serial.println();
-#endif
-}
-
-byte tercapai = 0;
-long lastTemp = 0;
-void tempLoop(long now) {
-  if (now - lastTemp > dTemp) {
-    lastTemp = now;
-    reqTemp();
-    if (autoTemp == 1) {
-      if (tC >= tempLimit) {
-        relayToggle(0);
-        if (!counting) {
-          tercapai++;
-          if (timerMillis >= 1000 && tercapai > 1) {
-            tercapai = 0;
-            counting = 1;
-            editMode = 0;
-          }
-        }
-      } else {
-        relayToggle(1);
-        tercapai = 0; // reset ke 0 supaya minimal 2x berturut2 baru mulai counting
-      }
-    }
+  if (counting && currentSpeed > 0) {
+    digitalWrite(relayPin[currentSpeed - 1], LOW);
   }
 }
 
 #include "ahoWifi.h"
 #include "ahoTft.h"
 
+void sumTimer() {
+  long tmp = 0;
+  int i;
+  for (i = 0; i < nStage ; i++) {
+    tmp += activeDuration[i];
+  }
+  totalTimer = timerMillis = tmp * 60000;
+  toStage2 = totalTimer - activeDuration[0] * 60000;
+  toStage3 = toStage2 - activeDuration[1] * 60000;
+  currentStage = 0;
+#ifdef devMode
+  Serial.print("totalTimer: ");
+  Serial.println(totalTimer);
+  Serial.print("toStage2: ");
+  Serial.println(toStage2);
+  Serial.print("toStage3: ");
+  Serial.println(toStage3);
+#endif
+}
+
 #define buzzerDur 10000
 bool reqBuzzer = false; // request release
 void stopBuzzer() {
-  reqBuzzer = false;
-  digitalWrite(buzzerPin, 0);
+  if (reqBuzzer) {
+    reqBuzzer = false;
+    digitalWrite(buzzerPin, 0);
+    sumTimer();
+  }
 }
 
 void startBuzzer() {
@@ -119,10 +126,6 @@ void stopBeep() {
 void startBeep() {
   digitalWrite(buzzerPin, 1);
   tickerBeep.once_ms(beepDur, stopBeep);
-}
-
-void sumTimer() {
-  timerMillis = (timerH * 3600000) + (timerM * 60000) + (timerS * 1000);
 }
 
 uint8_t lrmem = 3;
@@ -160,41 +163,103 @@ void myRotary() {
         if (editMode) {
           switch (menu) {
             case 2:
-              if (timerH >= maxHr) {
-                timerH = 0;
+              if (myPreset >= maxPreset) {
+                myPreset = 1;
               } else {
-                timerH++;
+                myPreset++;
               }
-              sumTimer();
               break;
             case 3:
-              if (timerM >= maxMnt) {
-                timerM = 0;
+              if (activeSpeed[0] >= maxSpeed) {
+                activeSpeed[0] = minSpeed;
               } else {
-                timerM++;
-              }
-              sumTimer();
-              break;
-            case 4:
-              if (timerS >= maxScnd) {
-                timerS = 0;
-              } else {
-                timerS++;
-              }
-              sumTimer();
-              break;
-            case 6:
-              if (tempLimit >= MAX_TEMP) {
-                tempLimit = MIN_TEMP;
-              } else {
-                tempLimit++;
+                activeSpeed[0]++;
               }
               break;
             case 8:
-              if (humLimit >= MAX_HUM) {
-                humLimit = MIN_HUM;
+              if (activeSpeed[1] >= maxSpeed) {
+                activeSpeed[1] = minSpeed;
               } else {
-                humLimit++;
+                activeSpeed[1]++;
+              }
+              break;
+            case 13:
+              if (activeSpeed[2] >= maxSpeed) {
+                activeSpeed[2] = minSpeed;
+              } else {
+                activeSpeed[2]++;
+              }
+              break;
+            case 4:
+              if (activeDuration[0] >= maxDuration) {
+                activeDuration[0] = minDuration;
+              } else {
+                activeDuration[0]++;
+              }
+              break;
+            case 9:
+              if (activeDuration[1] >= maxDuration) {
+                activeDuration[1] = minDuration;
+              } else {
+                activeDuration[1]++;
+              }
+              break;
+            case 14:
+              if (activeDuration[2] >= maxDuration) {
+                activeDuration[2] = minDuration;
+              } else {
+                activeDuration[2]++;
+              }
+              break;
+            case 5:
+              activeFeeder[0] = !activeFeeder[0];
+              break;
+            case 10:
+              activeFeeder[1] = !activeFeeder[1];
+              break;
+            case 15:
+              activeFeeder[2] = !activeFeeder[2];
+              break;
+            case 6:
+              if (activeFeederTime[0] >= maxFeederTime) {
+                activeFeederTime[0] = minFeederTime;
+              } else {
+                activeFeederTime[0]++;
+              }
+              break;
+            case 11:
+              if (activeFeederTime[1] >= maxFeederTime) {
+                activeFeederTime[1] = minFeederTime;
+              } else {
+                activeFeederTime[1]++;
+              }
+              break;
+            case 16:
+              if (activeFeederTime[2] >= maxFeederTime) {
+                activeFeederTime[2] = minFeederTime;
+              } else {
+                activeFeederTime[2]++;
+              }
+              break;
+            case 7:
+              if (activeFeederOpening[0] >= maxFeederOpening) {
+                activeFeederOpening[0] = minFeederOpening;
+              } else {
+                activeFeederOpening[0]++;
+              }
+              break;
+            case 12:
+              if (activeFeederOpening[1] >= maxFeederOpening) {
+                activeFeederOpening[1] = minFeederOpening;
+              } else {
+                activeFeederOpening[1]++;
+              }
+              break;
+            case 17:
+              if (activeFeederOpening[2] >= maxFeederOpening) {
+                activeFeederOpening[2] = minFeederOpening;
+              } else {
+                activeFeederOpening[2]++;
               }
               break;
           }
@@ -213,41 +278,103 @@ void myRotary() {
         if (editMode) {
           switch (menu) {
             case 2:
-              if (timerH <= 0) {
-                timerH = maxHr;
+              if (myPreset <= 1) {
+                myPreset = maxPreset;
               } else {
-                timerH--;
+                myPreset--;
               }
-              sumTimer();
               break;
             case 3:
-              if (timerM <= 0) {
-                timerM = maxMnt;
+              if (activeSpeed[0] <= minSpeed) {
+                activeSpeed[0] = maxSpeed;
               } else {
-                timerM--;
-              }
-              sumTimer();
-              break;
-            case 4:
-              if (timerS <= 0) {
-                timerS = maxScnd;
-              } else {
-                timerS--;
-              }
-              sumTimer();
-              break;
-            case 6:
-              if (tempLimit <= MIN_TEMP) {
-                tempLimit = MAX_TEMP;
-              } else {
-                tempLimit--;
+                activeSpeed[0]--;
               }
               break;
             case 8:
-              if (humLimit <= MIN_HUM) {
-                humLimit = MAX_HUM;
+              if (activeSpeed[1] <= minSpeed) {
+                activeSpeed[1] = maxSpeed;
               } else {
-                humLimit--;
+                activeSpeed[1]--;
+              }
+              break;
+            case 13:
+              if (activeSpeed[2] <= minSpeed) {
+                activeSpeed[2] = maxSpeed;
+              } else {
+                activeSpeed[2]--;
+              }
+              break;
+            case 4:
+              if (activeDuration[0] <= minDuration) {
+                activeDuration[0] = maxDuration;
+              } else {
+                activeDuration[0]--;
+              }
+              break;
+            case 9:
+              if (activeDuration[1] <= minDuration) {
+                activeDuration[1] = maxDuration;
+              } else {
+                activeDuration[1]--;
+              }
+              break;
+            case 14:
+              if (activeDuration[2] <= minDuration) {
+                activeDuration[2] = maxDuration;
+              } else {
+                activeDuration[2]--;
+              }
+              break;
+            case 5:
+              activeFeeder[0] = !activeFeeder[0];
+              break;
+            case 10:
+              activeFeeder[1] = !activeFeeder[1];
+              break;
+            case 15:
+              activeFeeder[2] = !activeFeeder[2];
+              break;
+            case 6:
+              if (activeFeederTime[0] <= minFeederTime) {
+                activeFeederTime[0] = maxFeederTime;
+              } else {
+                activeFeederTime[0]--;
+              }
+              break;
+            case 11:
+              if (activeFeederTime[1] <= minFeederTime) {
+                activeFeederTime[1] = maxFeederTime;
+              } else {
+                activeFeederTime[1]--;
+              }
+              break;
+            case 16:
+              if (activeFeederTime[2] <= minFeederTime) {
+                activeFeederTime[2] = maxFeederTime;
+              } else {
+                activeFeederTime[2]--;
+              }
+              break;
+            case 7:
+              if (activeFeederOpening[0] <= minFeederOpening) {
+                activeFeederOpening[0] = maxFeederOpening;
+              } else {
+                activeFeederOpening[0]--;
+              }
+              break;
+            case 12:
+              if (activeFeederOpening[1] <= minFeederOpening) {
+                activeFeederOpening[1] = maxFeederOpening;
+              } else {
+                activeFeederOpening[1]--;
+              }
+              break;
+            case 17:
+              if (activeFeederOpening[2] <= minFeederOpening) {
+                activeFeederOpening[2] = maxFeederOpening;
+              } else {
+                activeFeederOpening[2]--;
               }
               break;
           }
@@ -267,14 +394,97 @@ void myRotary() {
 }
 
 void startStop() {
-  if (autoTemp) {
-    autoTemp = 0;
-    relayToggle(0);
+  if (counting) {
+    counting = false;
   } else {
-    if (((timerMillis >= 1000 || !enTimer) && tempLimit > tC) || counting) {
-      autoTemp = 1;
+    if (timerMillis >= 1000) {
+      counting = true;
     }
   }
+  relayToggle();
+}
+
+void getFromFile(const byte mode) {
+  for (byte itr = 0; itr < nStage; itr++) {
+    char fileTemplate[24];
+    sprintf(fileTemplate, "/%s_%02d_%d.txt", mode == 1 ? "speed" : mode == 2 ? "duration" : mode == 3 ? "feeder" : mode == 4 ? "feederTime" : "feederOpening", myPreset, itr + 1);
+#ifdef devMode
+    Serial.println(fileTemplate);
+#endif
+    int i;
+    File f = SPIFFS.open(fileTemplate, "r");
+    String xr = "";
+    if (!f) {
+#ifdef devMode
+      Serial.print("File open failed\n");
+#endif
+    } else {
+#ifdef devMode
+      Serial.print("file contains: ");
+#endif
+      for (i = 0; i < f.size() ; i++) {
+        xr += (char)f.read();
+      }
+#ifdef devMode
+      Serial.print(xr+"\n");
+#endif
+      f.close();
+    }
+
+    if (mode == 1) {
+      activeSpeed[itr] = xr.toFloat();
+      if (xr == "") {
+        activeSpeed[itr] = defaultSpeed;
+      } else if (activeSpeed[itr] < minSpeed) {
+        activeSpeed[itr] = minSpeed;
+      } else if (activeSpeed[itr] > maxSpeed) {
+        activeSpeed[itr] = maxSpeed;
+      }
+    }
+    else if (mode == 2) {
+      activeDuration[itr] = xr.toFloat();
+      if (xr == "") {
+        activeDuration[itr] = defaultDuration;
+      } else if (activeDuration[itr] < minDuration) {
+        activeDuration[itr] = minDuration;
+      } else if (activeDuration[itr] > maxDuration) {
+        activeDuration[itr] = maxDuration;
+      }
+    }
+    else if (mode == 3) {
+      activeFeeder[itr] = xr.toFloat() > 0 ? true : false;
+    }
+    else if (mode == 4) {
+      activeFeederTime[itr] = xr.toFloat();
+      if (xr == "") {
+        activeFeederTime[itr] = defaultFeederTime;
+      } else if (activeFeederTime[itr] < minFeederTime) {
+        activeFeederTime[itr] = minFeederTime;
+      } else if (activeFeederTime[itr] > maxFeederTime) {
+        activeFeederTime[itr] = maxFeederTime;
+      }
+    }
+    else if (mode == 5) {
+      activeFeederOpening[itr] = xr.toFloat();
+      if (xr == "") {
+        activeFeederOpening[itr] = defaultFeederOpening;
+      } else if (activeFeederOpening[itr] < minFeederOpening) {
+        activeFeederOpening[itr] = minFeederOpening;
+      } else if (activeFeederOpening[itr] > maxFeederOpening) {
+        activeFeederOpening[itr] = maxFeederOpening;
+      }
+    }
+    sumTimer();
+  }
+}
+
+void updateData(const char *file, int16_t val = 0) {
+  File f = SPIFFS.open(file, "w");
+  if (f) {
+    f.print(String(val));
+    f.close();
+  }
+  sumTimer();
 }
 
 #define bounce 27
@@ -294,13 +504,91 @@ void rotarySw(long now) {
             resetDisplay = 1;
           } else if (menu == 0) {
             startStop();
-          } else if (!counting && menu == 5) {
-            tmpMode = !tmpMode;
-          } else if (!counting && menu == 7) {
-            humMode = !humMode;
-          } else if (counting && menu > 1 && menu < 5) {
-            //ga bisa setting timer kalau sudah mulai timer
+          } else if (menu == 18) {
+            sumTimer();
           } else {
+            if (editMode && menu == 2) {
+              updateData(file_preset, myPreset);
+              int i;
+              for (i = 0; i < 5 ; i++) {
+                getFromFile(i + 1);
+              }
+            }
+            else if (editMode && menu == 3) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/speed_%02d_%d.txt", myPreset, 1);
+              updateData(fileTemplate, activeSpeed[0]);
+            }
+            else if (editMode && menu == 8) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/speed_%02d_%d.txt", myPreset, 2);
+              updateData(fileTemplate, activeSpeed[1]);
+            }
+            else if (editMode && menu == 13) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/speed_%02d_%d.txt", myPreset, 3);
+              updateData(fileTemplate, activeSpeed[2]);
+            }
+            else if (editMode && menu == 4) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/duration_%02d_%d.txt", myPreset, 1);
+              updateData(fileTemplate, activeDuration[0]);
+            }
+            else if (editMode && menu == 9) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/duration_%02d_%d.txt", myPreset, 2);
+              updateData(fileTemplate, activeDuration[1]);
+            }
+            else if (editMode && menu == 14) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/duration_%02d_%d.txt", myPreset, 3);
+              updateData(fileTemplate, activeDuration[2]);
+            }
+            else if (editMode && menu == 5) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feeder_%02d_%d.txt", myPreset, 1);
+              updateData(fileTemplate, activeFeeder[0] ? 1 : 0);
+            }
+            else if (editMode && menu == 10) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feeder_%02d_%d.txt", myPreset, 2);
+              updateData(fileTemplate, activeFeeder[1] ? 1 : 0);
+            }
+            else if (editMode && menu == 15) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feeder_%02d_%d.txt", myPreset, 3);
+              updateData(fileTemplate, activeFeeder[2] ? 1 : 0);
+            }
+            else if (editMode && menu == 6) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederTime_%02d_%d.txt", myPreset, 1);
+              updateData(fileTemplate, activeFeederTime[0]);
+            }
+            else if (editMode && menu == 11) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederTime_%02d_%d.txt", myPreset, 2);
+              updateData(fileTemplate, activeFeederTime[1]);
+            }
+            else if (editMode && menu == 16) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederTime_%02d_%d.txt", myPreset, 3);
+              updateData(fileTemplate, activeFeederTime[2]);
+            }
+            else if (editMode && menu == 7) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederOpening_%02d_%d.txt", myPreset, 1);
+              updateData(fileTemplate, activeFeederOpening[0]);
+            }
+            else if (editMode && menu == 12) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederOpening_%02d_%d.txt", myPreset, 2);
+              updateData(fileTemplate, activeFeederOpening[1]);
+            }
+            else if (editMode && menu == 17) {
+              char fileTemplate[24];
+              sprintf(fileTemplate, "/feederOpening_%02d_%d.txt", myPreset, 3);
+              updateData(fileTemplate, activeFeederOpening[2]);
+            }
             editMode = !editMode;
           }
         }
@@ -315,23 +603,80 @@ void rotarySw(long now) {
 
 long lastCount = 0;
 void startTimer(long now) {
-  if (autoTemp && counting) {
+  if (counting) {
     if (now - lastCount > 1000) {// kurangi 1 per detik
       lastCount = now;
       timerMillis -= 1000;
       if (timerMillis < 1000) {
-        autoTemp = 0;
-        counting = 0;
-        // timerH = timerM = timerS = 0;
-        relayToggle(0);
+        currentStage = 0;
+        counting = false;
+        relayToggle();
         startBuzzer();
+      }
+      else {
+        currentStage = timerMillis < toStage3 ? 3 : timerMillis < toStage2 ? 2 : 1;
       }
     }
   }
 }
 
+int8_t lastStage = 0;
+void checkStage() {
+  if (lastStage != currentStage) {
+    lastStage = currentStage;
+    currentSpeed = currentStage == 0 ? 0 : activeSpeed[currentStage - 1];
+    if (currentStage > 0) {
+      relayToggle();
+    }
+  }
+}
+
+void initRTC() {
+  if (!rtc.begin()) {
+#ifdef devMode
+    Serial.println("Couldn't find RTC");
+#endif
+  }
+  if (!rtc.isrunning()) {
+#ifdef devMode
+    Serial.println("RTC is NOT running!");
+#endif
+    // following line sets the RTC to the date & time this sketch was compiled
+    rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+    // This line sets the RTC with an explicit date & time, for example to set
+    // January 21, 2014 at 3am you would call:
+    // rtc.adjust(DateTime(2014, 1, 21, 3, 0, 0));
+  }
+}
+
+void loopRTC(long mls) {
+	if (mls - curRTC > 1000) {
+    curRTC = mls;
+    DateTime now = rtc.now(); // pindah ke 
+    sprintf(rtcJam, "%02d:%02d:%02d", now.hour(), now.minute(), now.second());
+    sprintf(rtcTgl, "%s %02d/%02d/%d", daysOfTheWeek[now.dayOfTheWeek()], now.day(), now.month(), now.year());
+#ifdef devMode
+    Serial.print(rtcJam[0]);
+    Serial.print(rtcJam[1]);
+    Serial.print(":");
+    Serial.print(rtcJam[3]);
+    Serial.print(rtcJam[4]);
+    Serial.print(":");
+    char detik[3];
+    sprintf(detik, "%02d", now.second());
+    Serial.print(detik);
+    Serial.print("  ");
+    Serial.print(rtcTgl);
+    Serial.println();
+#endif
+  }
+}
+
 void setup() {
-  pinMode(relayPin, OUTPUT);
+  for (byte i = 0; i < nSpeed; i++) {
+    pinMode(relayPin[i], OUTPUT);
+    digitalWrite(relayPin[i], HIGH);
+  }
   pinMode(rotaryDT, INPUT);
   pinMode(rotaryCL, INPUT);
   pinMode(swPin, INPUT_PULLUP);
@@ -343,23 +688,48 @@ void setup() {
   Serial.println();
 #endif
   setup_wifi();
-  hdc1080.begin(0x40);
+  if (SPIFFS.begin()) {
 #ifdef devMode
-  Serial.print("Manufacturer ID=0x");
-  Serial.println(hdc1080.readManufacturerId(), HEX); // 0x5449 ID of Texas Instruments
-  Serial.print("Device ID=0x");
-  Serial.println(hdc1080.readDeviceId(), HEX); // 0x1050 ID of the device
+    Serial.print("SPIFFS Initialized\n");
 #endif
-  delay(dTemp * 0.5);
+  }else{
+#ifdef devMode
+    Serial.print("SPIFFS Failed\n");
+#endif
+  }
+  int i;
+  File f = SPIFFS.open(file_preset, "r");
+  if (!f) {
+#ifdef devMode
+    Serial.print("File open failed\n");
+#endif
+  } else {
+#ifdef devMode
+    Serial.print("file contains: ");
+#endif
+    String xr;
+    for (i = 0; i < f.size() ; i++) {
+      xr += (char)f.read();
+    }
+#ifdef devMode
+    Serial.print(xr + "\n");
+#endif
+    myPreset = xr.toInt();
+    f.close();
+  }
+  for (i = 0; i < 5 ; i++) {
+    getFromFile(i + 1);
+  }
   digitalWrite(buzzerPin, 0);
-  reqTemp();
+  initRTC();
   tickerTFT.attach_ms(dTFT, tftLoop);
 }
 
 void loop() {
   long now = millis();
-  tempLoop(now);
   myRotary();
   rotarySw(now);
   startTimer(now);
+  loopRTC(now);
+  checkStage();
 }

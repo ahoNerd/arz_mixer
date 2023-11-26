@@ -13,10 +13,9 @@ my_define = [
   ("BAUD", BAUD)
 ]
 # print(my_define)
-TEMP_SENS = "HDC1080"
 NEW_ROTARY = "_nr" if "NEW_ROTARY" in defines else ""
 GET_BOARD = defines.get("BOARD")
 
 env.Append(CPPDEFINES = my_define)
-env.Replace(PROGNAME = "climatectl_%s_%s_%s_%s%s" % (defines.get("MAX_TEMP"), GET_BOARD, TEMP_SENS, FW_VER, NEW_ROTARY))
+env.Replace(PROGNAME = "mixer_digital_%s_%s%s" % (GET_BOARD, FW_VER, NEW_ROTARY))
 print(env["PROGNAME"])
