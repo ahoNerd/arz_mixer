@@ -24,10 +24,11 @@ RTC_DS1307 rtc;
 #define buzzerPin       14
 #define dTFT            25
 #define nStage           3 // stage
-#define nSpeed           4
+#define nSpeed           3
+#define triggerPin      25
 
 // int16_t (-32768 to 32767) aka short
-int16_t relayPin[] = {25, 26, 32, 33};
+int16_t relayPin[] = {26, 32, 33};
 long totalTimer = 0;
 long timerMillis = 0;
 long toStage2 = 0;
@@ -45,12 +46,11 @@ char rtcJam[9];
 char rtcTgl[18];
 const int16_t maxPreset = 15;
 int16_t myPreset = 1;
-const byte defaultSpeed = 2;
+const byte defaultSpeed = 1;
 const byte minSpeed = 1;
 const byte maxSpeed = nSpeed;
 int16_t activeSpeed[nStage] = {defaultSpeed};
 const int16_t speedStep[] = {
-  40,
   62,
   100,
   140
@@ -424,9 +424,11 @@ void myRotary() {
 void startStop() {
   if (counting) {
     counting = false;
+    digitalWrite(triggerPin, HIGH);
   } else {
     if (timerMillis >= 1000) {
       counting = true;
+      digitalWrite(triggerPin, LOW);
     }
   }
   relayToggle();
@@ -640,6 +642,7 @@ void startTimer(long now) {
         counting = false;
         relayToggle();
         startBuzzer();
+        digitalWrite(triggerPin, HIGH);
       }
       else {
         currentStage = timerMillis < toStage3 ? 3 : timerMillis < toStage2 ? 2 : 1;
@@ -707,6 +710,8 @@ void setup() {
     pinMode(relayPin[i], OUTPUT);
     digitalWrite(relayPin[i], HIGH);
   }
+  pinMode(triggerPin, OUTPUT);
+  digitalWrite(triggerPin, HIGH);
   pinMode(rotaryDT, INPUT);
   pinMode(rotaryCL, INPUT);
   pinMode(swPin, INPUT_PULLUP);
