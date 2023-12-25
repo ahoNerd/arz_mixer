@@ -100,10 +100,10 @@ void runStepper() {
 void relayToggle() {
   for (byte i = 0; i < nSpeed; i++) {
     pinMode(relayPin[i], OUTPUT);
-    digitalWrite(relayPin[i], HIGH);
+    digitalWrite(relayPin[i], LOW);
   }
   if (counting && currentSpeed > 0) {
-    digitalWrite(relayPin[currentSpeed - 1], LOW);
+    digitalWrite(relayPin[currentSpeed - 1], HIGH);
   }
 }
 
@@ -424,11 +424,11 @@ void myRotary() {
 void startStop() {
   if (counting) {
     counting = false;
-    digitalWrite(triggerPin, HIGH);
+    digitalWrite(triggerPin, LOW);
   } else {
     if (timerMillis >= 1000) {
       counting = true;
-      digitalWrite(triggerPin, LOW);
+      digitalWrite(triggerPin, HIGH);
     }
   }
   relayToggle();
@@ -642,7 +642,7 @@ void startTimer(long now) {
         counting = false;
         relayToggle();
         startBuzzer();
-        digitalWrite(triggerPin, HIGH);
+        digitalWrite(triggerPin, LOW);
       }
       else {
         currentStage = timerMillis < toStage3 ? 3 : timerMillis < toStage2 ? 2 : 1;
@@ -708,10 +708,10 @@ void loopRTC(long mls) {
 void setup() {
   for (byte i = 0; i < nSpeed; i++) {
     pinMode(relayPin[i], OUTPUT);
-    digitalWrite(relayPin[i], HIGH);
+    // digitalWrite(relayPin[i], HIGH);
   }
   pinMode(triggerPin, OUTPUT);
-  digitalWrite(triggerPin, HIGH);
+  // digitalWrite(triggerPin, HIGH);
   pinMode(rotaryDT, INPUT);
   pinMode(rotaryCL, INPUT);
   pinMode(swPin, INPUT_PULLUP);
