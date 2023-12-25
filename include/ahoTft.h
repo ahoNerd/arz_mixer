@@ -7,8 +7,8 @@
 TFT_eSPI tft = TFT_eSPI();
 TFT_eSprite spr = TFT_eSprite(&tft);
 
-#define CSL  15 // kiri, active low
-#define CSR  17 // kanan, active low
+#define CSL  17 // kiri, active low
+#define CSR  15 // kanan, active low
 #define DISPLAY_HEIGHT  480
 #define DISPLAY_WIDTH   320
 #define bgFColor TFT_BLUE
