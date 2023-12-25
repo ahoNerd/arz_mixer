@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>ARZ Communcation Port</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1, maximum-scale=1, minimal-ui">
+  <meta name="msapplication-TileColor" content="blueviolet">
+  <meta name="theme-color" content="blueviolet">
+  <meta name="apple-mobile-web-app-status-bar-style" content="blueviolet">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" type="image/x-icon" sizes="16x16" href="favicon.ico">
+  <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
+  <style type="text/css">.hide{display:none}body.x{filter:grayscale(1)}</style>
+  <link rel="stylesheet" type="text/css" href="style.css">
+</head>
+<body class="x">
+  <div id="main" class="fl">
+    <h1><img src="arz.svg" width="390px" height="172.78px" alt="ARZ Oven"></h1>
+    <div id="dateForm">
+      <label for="dateTime">Adjust Date and Time:</label>
+      <input type="datetime-local" id="dateTime">
+      <button id="logBtn">Set</button>
+    </div>
+    <div id="btnCon" class="fl fg">
+      <button id="rebootBtn">REBOOT</button>
+      <a href="/update"><button>UPDATE</button></a>
+    </div>
+  </div>
+</body>
+<script>
+  const body = document.body;
+  const rebootBtn = document.getElementById('rebootBtn');
+  const dateTimeInput = document.getElementById('dateTime');
+  const logBtn = document.getElementById('logBtn');
+  let ws;
+  let wsConnected = 0;
+  window.addEventListener('load', onLoad);
+  function initWebSocket() {
+    console.log('Trying to open a WebSocket connection...');
+    ws = new WebSocket(`ws://${window.location.hostname}/ws`);
+    ws.onopen = onOpen;
+    ws.onclose = onClose;
+    ws.onmessage = onMessage;
+  }
+  function onOpen(e) {
+    console.log('Connection opened');
+    wsConnected = 1;
+    body.classList.remove('x');
+  }
+  function onClose(e) {
+    console.log('Connection closed');
+    wsConnected = 0;
+    notReady();
+    wsReconnect(2000);
+  }
+  function onMessage(e) {
+    let obj = JSON.parse(e.data), key = Object.keys(obj)[0], val = obj[key];
+    console.log(key, val);
+  }
+  function onLoad(e) {
+    initWebSocket();
+    initButton();
+    dateTimeInput.value = formatDateTime(new Date());
+  }
+  function formatDateTime(dateTime) {
+    const year = dateTime.getFullYear();
+    const month = dateTime.getMonth() + 1;
+    const date = dateTime.getDate();
+    const hour = dateTime.getHours();
+    const minute = dateTime.getMinutes();
+    const second = dateTime.getSeconds();
+
+    return `${year}-${month.toString().padStart(2, '0')}-${date.toString().padStart(2, '0')}T${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}:${second.toString().padStart(2, '0')}`;
+  }
+  function initButton() {
+    rebootBtn.onclick = () => {
+      wsSend('reboot');
+      ws.close();
+      wsReconnect(4000);
+    };
+    logBtn.onclick = () => {
+      const inputDate = dateTimeInput.value;
+      if (!inputDate) {
+        console.error('Please enter a valid date and time.');
+        return;
+      }
+      const selectedDateTime = new Date(inputDate);
+      if (isNaN(selectedDateTime.getTime())) {
+        console.error('Invalid date. Please enter a valid date and time.');
+        return;
+      }
+      const year = selectedDateTime.getFullYear();
+      const month = selectedDateTime.getMonth() + 1;
+      const date = selectedDateTime.getDate();
+      const hour = selectedDateTime.getHours();
+      const minute = selectedDateTime.getMinutes();
+      const second = selectedDateTime.getSeconds();
+      console.log(`rtc${year},${month},${date},${hour},${minute},${second}`);
+      wsSend(`rtc${year},${month},${date},${hour},${minute},${second}`);
+    };
+  }
+  function wsSend(msg) {
+    ws.send(msg);
+  }
+  function notReady() {
+    body.classList.add('x');
+  }
+  function wsReconnect(ms) {
+    if(!wsConnected) {
+      setTimeout(initWebSocket, ms);
+    }
+  }
+  function tglCls(elm, st) {
+    let el = document.getElementById(elm);
+    if (st == '1') {
+      el.classList.add('on');
+    } else {
+      el.classList.remove('on');
+    }
+  }
+</script>
+</html>

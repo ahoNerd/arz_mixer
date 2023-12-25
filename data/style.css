@@ -1,0 +1,166 @@
+html,body {
+  height: 100%;
+}
+html {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Helvetica Neue", Arial, sans-serif;
+  color: rgba(0,0,0,0.7);
+  text-align: center;
+  user-select: none;
+}
+body{
+  margin: 0;
+  overflow-x: hidden;
+  transition: filter 0.9s;
+}
+*,
+*::after,
+*::before{
+  box-sizing: border-box;
+}
+:root{
+  --bH: 60px;
+  --bP: calc(var(--bH)*0.06);
+  --logHeight: 32px;
+  --btnWidth: 120px;
+  --c: blueviolet;
+}
+h1 {
+  color: #fff;
+  margin: 0;
+  font-weight: normal;
+  padding: 13vh 0 4vh;
+}
+h1 img {
+  width: auto;
+  min-height: 40px;
+  max-height: 80px;
+  height: 15vh;
+}
+a{
+  text-decoration: none;
+}
+button {
+  display: block;
+  background-color: var(--c);
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  font-size: inherit;
+  cursor: pointer;
+  letter-spacing: .1em;
+  outline: none;
+  transition: all 0.2s ease;
+  width: var(--btnWidth);
+  height: 2.5em;
+}
+button:hover {
+  color: var(--c);
+  background-color: #fff;
+  box-shadow: 1px 1px 9px 0 rgba(0,0,0,0.5);
+}
+#main{
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+.fl{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#btnCon{
+  width: 100%;
+  flex-direction: column;
+  gap: 3vh;
+}
+#dateForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  align-items: center;
+  justify-content: center;
+}
+#dateForm input {
+  width: 100%;
+  height: 2.5em;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  padding: 0 0.5em;
+  font-size: 1em;
+  outline: none;
+
+}
+.fg{
+  flex-grow: 1;
+}
+.btn{
+  --bW: calc(var(--bH)*1.76);
+  --BA: (var(--bH)/2) - (var(--bP)*2) + (var(--bH)/16.67);
+  width: var(--bW);
+  height: var(--bH);
+  border-radius: calc(var(--bH)/2);
+  padding: var(--bP);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+  background: #ccc;
+  transition: background .4s ease-out;
+  text-align: center;
+  cursor: pointer;
+  margin: 1em 1.5em;
+}
+.btn.on{
+  background: var(--c) !important;
+}
+.btn.wait{
+  background: crimson !important;
+}
+.btn:before,.btn:after{
+  position: absolute;
+  width: 100%;
+  top: 50%;
+  font-size: calc(var(--bH)*0.3);
+  color: #fff;
+}
+.btn:before{
+  content: "ON";
+  left: 0;
+  transform: translate3d(calc(-1*(var(--BA))), -50%, 0);
+}
+.btn:after {
+  content: "OFF";
+  right: 0;
+  transform: translate3d(calc(1*(var(--BA))), -50%, 0);
+}
+.btn .sw{
+  height: calc(var(--bH) - (var(--bP)*2));
+  width: calc(var(--bH) - (var(--bP)*2));
+  background: #999;
+  border-radius: 50%;
+  transition: transform .4s ease-out,background .4s;
+  position: relative;
+  z-index: 1;
+}
+.btn .sw svg{
+  height: 50%;
+  fill: #fff;
+  stroke: #fff;
+  transition: all .4s ease-out;
+}
+.btn.on .sw svg{
+  fill: var(--c);
+  stroke: var(--c);
+}
+.btn.on .sw{
+  transform: translateX(calc(var(--bW) - var(--bH)));
+  background: #fff;
+}
+.btn .lbl{
+  line-height: 2em;
+}
+
+@media screen and (max-height: 400px) {
+  #btnCon{
+    flex-direction: row;
+    gap: 6vw;
+  }
+}

@@ -38,6 +38,7 @@ long toStage3 = 0;
 // const byte maxScnd = 59;
 const byte maxMenu = 19;
 byte menu = 0;
+bool shouldReboot = 0;
 bool editMode = 0;// 0 standby atau 1 edit
 bool counting = false;
 long lastTimerMillis;
@@ -735,6 +736,7 @@ void setup() {
     Serial.print("SPIFFS Failed\n");
 #endif
   }
+  asyncWeb();
   int i;
   File f = SPIFFS.open(file_preset, "r");
   if (!f) {
@@ -765,9 +767,17 @@ void setup() {
 
 void loop() {
   long now = millis();
-  myRotary();
-  rotarySw(now);
+  // myRotary();
+  // rotarySw(now);
   startTimer(now);
   loopRTC(now);
   checkStage();
+  ws.cleanupClients();
+  if (shouldReboot == 1) {
+#ifdef devMode
+    Serial.println("Rebooting...");
+#endif
+    delay(999);
+    ESP.restart();
+  }
 }
