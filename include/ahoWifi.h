@@ -11,13 +11,13 @@ const char *AP_PASWD = "27272727";
 void setup_wifi() {
   WiFi.mode(WIFI_AP);
   delay(200);
-  WiFi.softAP(("arz-" + mac2String(ESP.getEfuseMac())).c_str(), AP_PASWD); // WiFi.softAP(ssid, password, channel, hidden, max_connection) // max_connection = 4 (default) or (0 - 8)
+  WiFi.softAP(("labtek-" + mac2String(ESP.getEfuseMac())).c_str(), AP_PASWD); // WiFi.softAP(ssid, password, channel, hidden, max_connection) // max_connection = 4 (default) or (0 - 8)
 #ifdef devMode
   Serial.println("ESP32 is in Access Point mode");
   Serial.print("IP Address: ");
   Serial.println(WiFi.softAPIP());
   Serial.print("SSID: ");
-  Serial.println(("arz-" + mac2String(ESP.getEfuseMac())).c_str());
+  Serial.println(("labtek-" + mac2String(ESP.getEfuseMac())).c_str());
 #endif
 }
 
