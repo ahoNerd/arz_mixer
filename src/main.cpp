@@ -767,8 +767,8 @@ void setup() {
 
 void loop() {
   long now = millis();
-  // myRotary();
-  // rotarySw(now);
+  myRotary();
+  rotarySw(now);
   startTimer(now);
   loopRTC(now);
   checkStage();
